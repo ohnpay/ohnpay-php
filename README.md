@@ -61,6 +61,35 @@ The webhook secret is not the API secret key. Answer `2xx` to event types you do
 
 The customer coming back to `redirectUrl` does not mean they paid. Always check the Order from your server.
 
+## Connect a plugin's site
+
+For a store plugin: the admin presses one button and allows the site on the Ohnpay dashboard, and your server gets a key of its own. Nobody copies a secret key.
+
+```php
+use OhnPay\SiteConnect;
+
+$connect = new SiteConnect('live'); // or 'test' for Sandbox
+
+// 1. The admin pressed "Connect". Keep $pending on your server for this admin only.
+$pending = $connect->start([
+    'platform' => 'woocommerce', // or 'whmcs'
+    'siteUrl' => 'https://shop.example',
+    'returnUrl' => 'https://shop.example/wp-admin/admin.php?page=ohnpay',
+]);
+header('Location: ' . $pending['url']);
+
+// 2. The admin came back to returnUrl. Delete your copy of $pending first, then:
+$credentials = $connect->finish($_GET, $pending);
+// apiKey, secretKey, webhookSecret, siteConnectionId, merchantId, mode
+```
+
+- The secrets come back this once. Store them before you do anything else.
+- The SDK never retries `finish`, and neither should you: a code sent twice ends the connection. When it throws, ask the admin to connect again.
+- `SiteConnectException::getReason()` says why a visit did not connect: `access_denied`, `state_mismatch`, `expired` or `invalid_response`.
+- Connecting a site again replaces its earlier key.
+
+To disconnect, call `$ohnpay->siteConnection->disconnect()` with a client made from that key. The key stops working at once. An `AuthenticationException` means it was revoked already.
+
 ## Methods
 
 | Method | Does |
@@ -74,6 +103,7 @@ The customer coming back to `redirectUrl` does not mean they paid. Always check 
 | `orders->webhooks->list($transactionId)` | Delivery history |
 | `orders->webhooks->resend($transactionId)` | Send the latest Event again |
 | `payOptions->list()` | What the store accepts now, and its limits |
+| `siteConnection->disconnect()` | Give up the key `SiteConnect` got |
 
 Each returns the API's data as an array. Ignore fields and values you do not know: Ohnpay adds them without a new version.
 
@@ -92,6 +122,7 @@ Every exception extends `OhnPay\Exception\OhnPayException`.
 | `RefundLimitException` | 429: over the key's daily refund limit |
 | `ApiException` | Any other error answer; parent of the five above |
 | `SignatureException` | A webhook that did not verify |
+| `SiteConnectException` | A site was not connected |
 
 `ApiException` has `getStatus()`, `getErrorCode()`, `getRequestId()`, `getDetails()` and `getRetryAfterSeconds()`.
 

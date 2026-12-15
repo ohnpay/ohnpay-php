@@ -31,6 +31,8 @@ final class Client
 
     public PayOptions $payOptions;
 
+    public SiteConnection $siteConnection;
+
     /**
      * Options:
      *
@@ -68,6 +70,7 @@ final class Client
 
         $this->orders = new Orders($api);
         $this->payOptions = new PayOptions($api);
+        $this->siteConnection = new SiteConnection($api);
     }
 
     private static function baseUrlForKey(string $apiKey): string
