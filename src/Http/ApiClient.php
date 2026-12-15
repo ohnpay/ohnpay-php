@@ -27,9 +27,9 @@ final class ApiClient
 
     private const BASE_RETRY_DELAY_MS = 500;
 
-    private string $apiKey;
+    private ?string $apiKey;
 
-    private string $secretKey;
+    private ?string $secretKey;
 
     private string $baseUrl;
 
@@ -42,10 +42,13 @@ final class ApiClient
     /** @var callable(int): void */
     private $sleep;
 
-    /** @param callable(int): void $sleep Waits the given milliseconds. */
+    /**
+     * @param string|null $apiKey Null with a null `$secretKey` sends requests unsigned, for the one route that takes them.
+     * @param callable(int): void $sleep Waits the given milliseconds.
+     */
     public function __construct(
-        string $apiKey,
-        string $secretKey,
+        ?string $apiKey,
+        ?string $secretKey,
         string $baseUrl,
         int $timeoutMs,
         int $maxRetries,
@@ -117,16 +120,19 @@ final class ApiClient
      */
     private function send(string $method, string $url, string $rawBody, array $extraHeaders): array
     {
-        // A new timestamp per attempt: a retry signs again instead of replaying an old signature.
-        $timestamp = (string) time();
-
         $headers = $extraHeaders + [
             'Accept' => 'application/json',
             'User-Agent' => 'ohnpay-php/' . Version::CURRENT,
-            'X-Api-Key' => $this->apiKey,
-            'X-Timestamp' => $timestamp,
-            'X-Signature' => $this->sign($timestamp, $method, $url, $rawBody),
         ];
+        if ($this->apiKey !== null && $this->secretKey !== null) {
+            // A new timestamp per attempt: a retry signs again instead of replaying an old signature.
+            $timestamp = (string) time();
+            $headers += [
+                'X-Api-Key' => $this->apiKey,
+                'X-Timestamp' => $timestamp,
+                'X-Signature' => self::sign($this->secretKey, $timestamp, $method, $url, $rawBody),
+            ];
+        }
         if ($rawBody !== '') {
             $headers['Content-Type'] = 'application/json';
         }
@@ -135,12 +141,17 @@ final class ApiClient
     }
 
     /** `X-Signature` of the API: HMAC-SHA256 hex of `{timestamp}.{METHOD}.{path with query}.{rawBody}`. */
-    private function sign(string $timestamp, string $method, string $url, string $rawBody): string
-    {
+    private static function sign(
+        string $secretKey,
+        string $timestamp,
+        string $method,
+        string $url,
+        string $rawBody
+    ): string {
         $query = parse_url($url, PHP_URL_QUERY);
         $path = parse_url($url, PHP_URL_PATH) . (is_string($query) ? '?' . $query : '');
 
-        return hash_hmac('sha256', "{$timestamp}.{$method}.{$path}.{$rawBody}", $this->secretKey);
+        return hash_hmac('sha256', "{$timestamp}.{$method}.{$path}.{$rawBody}", $secretKey);
     }
 
     /** @return array<mixed> */
